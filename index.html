@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <title>Генератор PDF (поверх шаблону)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+  <style>
+    body{font-family:Times New Roman;max-width:900px;margin:24px auto;padding:0 16px;line-height:1.5}
+    h1{font-size:20px;margin-bottom:12px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    label{font-weight:600}
+    input[type="text"], input[type="number"]{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px}
+    .row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+    .card{border:1px solid #e5e7eb;border-radius:12px;padding:12px}
+    button{background:#111;color:#fff;border:none;border-radius:10px;padding:10px 16px;cursor:pointer}
+    button.secondary{background:#f3f4f6;color:#111}
+    .muted{color:#666;font-size:12px}
+    .coords{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+    .coords input{padding:6px}
+    .danger{color:#b91c1c}
+    .preview{margin-top:12px}
+  </style>
+</head>
+<body>
+  <h1>Генератор PDF з підстановкою у шаблон</h1>
+
+  <div class="grid">
+    <div class="card">
+      <label>Назва компанії</label>
+      <input id="company" type="text" value="SMRT CAPITAL PTE. LTD.">
+      <label>ФІО</label>
+      <input id="fullname" type="text" value="Oleg Gurin">
+      <label>Дата</label>
+      <input id="date" type="text" value="09.04.2025">
+      <label>Сума</label>
+      <input id="amount" type="text" value="4861,02">
+      <div class="row" style="margin-top:12px">
+        <button id="generate">Завантажити PDF</button>
+        <button class="secondary" id="previewBtn">Попередній перегляд</button>
+        <span class="muted">Шаблон має лежати поряд і називатись <b>template.pdf</b>.</span>
+      </div>
+      <p class="muted" style="margin-top:6px">Шрифт/поля/печатка лишаються як у PDF. Ми просто друкуємо текст поверх.</p>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <b>Налаштувати позиції (у пунктах PDF)</b>
+          <div class="muted">(0,0) — лівий нижній кут сторінки A4 (~595×842pt)</div>
+        </div>
+        <button class="secondary" id="toggleBoxes">Показати зони</button>
+      </div>
+
+      <div class="coords">
+        <div><label class="muted">Компанія X</label><input id="cx" type="number" value="224"></div>
+        <div><label class="muted">Компанія Y</label><input id="cy" type="number" value="770"></div>
+        <div><label class="muted">ФІО X</label><input id="nx" type="number" value="283"></div>
+        <div><label class="muted">ФІО Y</label><input id="ny" type="number" value="653"></div>
+        <div><label class="muted">Дата X</label><input id="dx" type="number" value="447"></div>
+        <div><label class="muted">Дата Y</label><input id="dy" type="number" value="717"></div>
+        <div><label class="muted">Сума X</label><input id="ax" type="number" value="311"></div>
+        <div><label class="muted">Сума Y</label><input id="ay" type="number" value="540"></div>
+      </div>
+
+      <div style="margin-top:10px">
+        <label>Розмір шрифту</label>
+        <div class="row">
+          <input id="fontSize" type="number" value="15" style="max-width:120px">
+          <span class="muted">Якщо треба більший/менший друк для попадання у рядок.</span>
+        </div>
+      </div>
+      <div class="danger muted" style="margin-top:10px">
+        Важливо: ми не «стираємо» старий текст у шаблоні, а просто перекриваємо його зверху (білим прямокутником) і друкуємо нові значення.
+      </div>
+    </div>
+  </div>
+
+  <div class="preview" id="preview"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    async function loadTemplateArrayBuffer() {
+      const res = await fetch('template.pdf');
+      if (!res.ok) throw new Error('Не вдалося завантажити template.pdf. Переконайся, що файл поруч із index.html');
+      return await res.arrayBuffer();
+    }
+
+    function getInputs() {
+      return {
+        company: $('company').value,
+        fullname: $('fullname').value,
+        date: $('date').value,
+        amount: $('amount').value,
+        cx: +$('cx').value, cy: +$('cy').value,
+        nx: +$('nx').value, ny: +$('ny').value,
+        dx: +$('dx').value, dy: +$('dy').value,
+        ax: +$('ax').value, ay: +$('ay').value,
+        fontSize: +$('fontSize').value
+      };
+    }
+
+    async function renderPDF({ forPreview=false }) {
+      const templateBytes = await loadTemplateArrayBuffer();
+      const pdfDoc = await PDFLib.PDFDocument.load(templateBytes, { ignoreEncryption: true });
+
+      // (опційно) власний шрифт для кирилиці:
+      // const fontBytes = await fetch('Roboto-Regular.ttf').then(r=>r.arrayBuffer());
+      // const font = await pdfDoc.embedFont(fontBytes, { subset: true });
+
+      // стандартний шрифт (Latin). Якщо потрібна кирилиця — увімкни блок вище.
+      const font = await pdfDoc.embedFont(PDFLib.StandardFonts.TimesRoman);
+
+      const page = pdfDoc.getPages()[0];
+      const { width, height } = page.getSize();
+
+      const i = getInputs();
+      const size = i.fontSize;
+      
+      // Білими прямокутниками «стираємо» старі значення в зонах (делікатно)
+      const white = PDFLib.rgb(1,1,1);
+      const zones = [
+        { x:i.cx-200, y:i.cy-2, w:550, h:size+6 },   // company
+        { x:i.dx-2, y:i.dy-2, w:200, h:size+6 },   // date
+        { x:i.nx-200, y:i.ny-7, w:500, h:size+6 },   // fullname
+        { x:i.ax-4, y:i.ay-10, w:62, h:size+14 }  // amount in paragraph line
+      ];
+      zones.forEach(z=>{
+        page.drawRectangle({ x:z.x, y:z.y, width:z.w, height:z.h, color:white, borderColor:white });
+      });
+      
+      const fontSizeCompany = 12; // 16px = 12pt
+      const fontSizeFullname = 9; // 12px = 9pt
+      // Текстові підстановки
+      page.drawText(i.company, { x:(width - font.widthOfTextAtSize(i.company, fontSizeCompany) ) / 2, y:i.cy, size:16, font, color: PDFLib.rgb(0,0,0) });
+      page.drawText(`Date: ${i.date}`, { x:i.dx, y:i.dy, size:14, font, color: PDFLib.rgb(0,0,0) });
+      page.drawText(i.fullname, { x:(width - font.widthOfTextAtSize(i.fullname, fontSizeFullname) ) / 2, y:i.ny, size:16, font, color: PDFLib.rgb(0,0,0) });
+
+      // Сума вписується в існуючий абзац (рядок із $4861,02)
+      if(i.amount.length > 7) i.fontSize = 14; 
+      page.drawText(`$${i.amount}`, { x:i.ax, y:i.ay, size:i.fontSize, font, color: PDFLib.rgb(0,0,0) });
+
+      // (опційно) візуалізація зон для калібрування
+      if (renderPDF.showBoxes) {
+        zones.forEach(z=>{
+          page.drawRectangle({ x:z.x, y:z.y, width:z.w, height:z.h, borderColor: PDFLib.rgb(1,0,0), borderWidth: 0.8, opacity: 0.6 });
+        });
+      }
+
+      const bytes = await pdfDoc.save();
+      if (forPreview) {
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        $('preview').innerHTML = `<iframe src="${url}" width="100%" height="600" style="border:1px solid #eee;border-radius:12px"></iframe>`;
+      } else {
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'notice-filled.pdf';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+    }
+    renderPDF.showBoxes = false;
+
+    $('toggleBoxes').addEventListener('click', ()=>{
+      renderPDF.showBoxes = !renderPDF.showBoxes;
+      $('toggleBoxes').textContent = renderPDF.showBoxes ? 'Сховати зони' : 'Показати зони';
+      renderPDF({ forPreview:true }).catch(err=> alert(err.message));
+    });
+
+    $('previewBtn').addEventListener('click', ()=>{
+      renderPDF({ forPreview:true }).catch(err=> alert(err.message));
+    });
+
+    $('generate').addEventListener('click', ()=>{
+      renderPDF({ forPreview:false }).catch(err=> alert(err.message));
+    });
+  </script>
+</body>
+</html>
